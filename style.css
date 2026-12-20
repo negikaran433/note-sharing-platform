@@ -606,15 +606,34 @@ button.auth-tab.active { background: white; }
   overflow-wrap: anywhere;
 }
 .site-footer {
-  text-align: center;
-  padding: 20px;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  z-index: 110;
+  background: var(--card);
   color: var(--ink-3);
+  text-align: center;
+  padding: 8px 12px;
   font-size: 0.85rem;
   border-top: 1px solid var(--border);
 }
 
 .site-footer p {
-  margin: 4px 0;
+  margin: 0;
+  line-height: 1.4;
+}
+
+body {
+  padding-bottom: 60px;
+}
+
+#loginPage {
+  min-height: calc(100vh - 60px);
+}
+
+.sidebar {
+  height: calc(100vh - 60px);
 }
 /* A quieter palette for the workspace. */
 :root {
