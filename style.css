@@ -609,19 +609,14 @@ button.auth-tab.active { background: white; }
   position: fixed;
   bottom: 0;
   left: 0;
-  width: 100%;
-  z-index: 110;
-  background: var(--card);
-  color: var(--ink-3);
+  right: 0;
+  background: #ffffff;
+  color: #333333;
   text-align: center;
-  padding: 8px 12px;
-  font-size: 0.85rem;
-  border-top: 1px solid var(--border);
-}
-
-.site-footer p {
-  margin: 0;
-  line-height: 1.4;
+  padding: 10px;
+  font-size: 14px;
+  border-top: 1px solid #dddddd;
+  z-index: 9999;
 }
 
 body {
