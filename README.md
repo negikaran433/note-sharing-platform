@@ -47,3 +47,11 @@ You can use the Live Server extension in VS Code to run the website locally.
 I created NOTESY to give students a simple place to share what they learn. My goal was to make study materials easier to find and encourage students to help each other through shared notes.
 
 Building this project also helped me understand how HTML, CSS, JavaScript, and Supabase work together to create an interactive web application.
+
+## Credits
+
+Developed and maintained by Karan Negi, a Bachelor of Computer Applications (BCA) student with a passion for web development and learning new technologies.
+
+Built with HTML, CSS, JavaScript, and Supabase.
+
+GitHub: [Karan Negi](https://github.com/negikaran433)
