@@ -40,7 +40,7 @@ You can use the Live Server extension in VS Code to run the website locally.
 
 ## Live Demo
 
-[Visit NOTESY](https://6a2ecc85a01a85350fd2e2f5--stirring-pegasus-86c5c0.netlify.app/)
+[Visit NOTESY]([https://6a2ecc85a01a85350fd2e2f5--stirring-pegasus-86c5c0.netlify.app/](https://negikaran433.github.io/note-sharing-platform/))
 
 ## About the Project
 
