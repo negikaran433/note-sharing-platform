@@ -50,7 +50,7 @@ Building this project also helped me understand how HTML, CSS, JavaScript, and S
 
 ## Credits
 
-Developed and maintained by Karan Negi, a Bachelor of Computer Applications (BCA) student with a passion for web development and learning new technologies.
+Developed and maintained by Karan Negi, a Bachelor of Computer Applications (BCA) student with a passion for web development and learning new technologies .
 
 Built with HTML, CSS, JavaScript, and Supabase.
 
