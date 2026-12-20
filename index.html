@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NOTESY – Student Learning Platform</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ══════════════ LOGIN PAGE ══════════════ -->
+<div id="loginPage">
+  <div class="split-left">
+    <div class="login-brand">
+      <div class="brand-icon">📚</div>
+      NOTESY
+    </div>
+    <div class="login-headline">Your study<br>materials,<br><span>all in one place.</span></div>
+    <p class="login-sub">Upload notes, share resources, and collaborate with your classmates — organized by subject.</p>
+    <div class="login-stats">
+      <div class="login-stat"><strong id="statTotal">—</strong><span>Materials shared</span></div>
+      <div class="login-stat"><strong>∞</strong><span>Custom Subjects</span></div>
+    </div>
+  </div>
+  <div class="split-right">
+    <div class="auth-box">
+      <h2>Welcome back 👋</h2>
+      <p class="auth-sub">Sign in or create your student account.</p>
+      <div class="auth-tabs">
+        <div class="auth-tab active" onclick="switchAuthTab('login')">Log in</div>
+        <div class="auth-tab" onclick="switchAuthTab('signup')">Sign up</div>
+      </div>
+      <input type="email" id="authEmail" placeholder="Your email address" autocomplete="email">
+      <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
+      <div id="authNameWrap" style="display:none">
+        <input type="text" id="authName" placeholder="Your full name" style="margin-top:0; margin-bottom:12px;">
+      </div>
+      <button class="auth-action-btn" id="authBtn" onclick="handleAuth()">Log in</button>
+      <div class="auth-msg" id="authMsg"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ APP SHELL ══════════════ -->
+<div id="appShell">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="sidebar-brand-icon">📚</div>
+      NOTESY
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-label">Menu</div>
+      <div class="nav-item active" onclick="showTab('dashboard')" id="navDash">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        Dashboard
+      </div>
+      <div class="nav-item" onclick="showTab('browse')" id="navBrowse">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        Browse Notes
+      </div>
+      <div class="nav-item" onclick="showTab('upload')" id="navUpload">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Upload
+      </div>
+      <div class="nav-item" onclick="showTab('profile')" id="navProfile">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        My Profile
+      </div>
+    </nav>
+
+    <div class="sidebar-profile" onclick="showTab('profile')">
+      <div class="avatar" id="sidebarAvatar">?</div>
+      <div>
+        <div class="profile-name" id="sidebarName">Loading…</div>
+        <div class="profile-email" id="sidebarEmail">—</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN AREA -->
+  <div class="main">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="hamburger btn btn-ghost btn-sm" onclick="document.getElementById('sidebar').classList.toggle('open')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="topbar-left">
+          <div class="topbar-title" id="pageTitle">Dashboard</div>
+          <div class="topbar-sub" id="pageSubtitle">Welcome back!</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" onclick="toggleDark()" title="Toggle dark mode">
+          <svg id="darkIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="handleLogout()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          Log out
+        </button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- DASHBOARD TAB -->
+      <div id="tabDashboard">
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-icon purple">📄</div>
+            <div><div class="stat-val" id="totalNotes">0</div><div class="stat-lbl">Total materials</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon teal">🙋</div>
+            <div><div class="stat-val" id="myNotes">0</div><div class="stat-lbl">My uploads</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber">📘</div>
+            <div><div class="stat-val">⭐</div><div class="stat-lbl">NOTESY</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon pink">🔥</div>
+            <div><div class="stat-val" id="recentCount">0</div><div class="stat-lbl">Added this week</div></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- recent notes -->
+          <div class="section-card">
+            <div class="section-head">
+              <div><h3>Recent materials</h3><p>Latest uploads from all students</p></div>
+              <button class="btn btn-ghost btn-sm" onclick="showTab('browse')">View all →</button>
+            </div>
+            <div id="recentNotesList"></div>
+          </div>
+          <!-- upload quick -->
+          <div class="section-card">
+            <div class="section-head">
+              <div><h3>Quick upload</h3><p>Share notes with your class</p></div>
+            </div>
+            <div id="uploadFormDash"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BROWSE TAB -->
+      <div id="tabBrowse" style="display:none">
+        <div class="section-card">
+          <div class="section-head">
+            <div><h3>All study materials</h3><p>Browse, search and download</p></div>
+          </div>
+          <div class="notes-toolbar">
+            <input type="text" id="searchInput" placeholder="🔍  Search by title or description…" oninput="filterAndRender()">
+            <select id="subjectFilter" onchange="filterAndRender()">
+              <option value="">All subjects</option>
+              <option value="OC">OC</option>
+              <option value="SP">SP</option>
+              <option value="ECO">ECO</option>
+              <option value="BK">BK</option>
+              <option value="IT">IT</option>
+            </select>
+          </div>
+          <div id="allNotesList"></div>
+        </div>
+      </div>
+
+      <!-- UPLOAD TAB -->
+      <div id="tabUpload" style="display:none">
+        <div style="max-width:640px">
+          <div class="section-card">
+            <div class="section-head">
+              <div><h3>Upload study material</h3><p>PDF, Word, PowerPoint, images — up to 50 MB</p></div>
+            </div>
+            <div id="uploadFormFull"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PROFILE TAB -->
+      <div id="tabProfile" style="display:none">
+        <div style="max-width:700px">
+          <div class="profile-hero">
+            <div class="profile-avatar-wrap">
+              <div class="avatar avatar-lg" id="profileAvatar">?</div>
+            </div>
+            <div class="profile-name" id="profileName">—</div>
+            <div class="profile-email-text" id="profileEmailDisp">—</div>
+            <div class="profile-joined" id="profileJoined">—</div>
+          </div>
+
+          <div class="profile-stats">
+            <div class="pstat"><div class="pstat-val" id="pTotalUploads">0</div><div class="pstat-lbl">Total uploads</div></div>
+            <div class="pstat"><div class="pstat-val" id="pTotalSubjects">0</div><div class="pstat-lbl">Subjects covered</div></div>
+            <div class="pstat"><div class="pstat-val" id="pThisWeek">0</div><div class="pstat-lbl">This week</div></div>
+          </div>
+
+          <div class="section-card" style="margin-bottom:20px">
+            <div class="section-head"><div><h3>Subject breakdown</h3><p>Your uploads by subject</p></div></div>
+            <div class="subject-breakdown" id="subjectBreakdown"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head"><div><h3>My materials</h3><p>Everything you've uploaded</p></div></div>
+            <div id="myNotesList"></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /appShell -->
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- DELETE MODAL -->
+<div class="modal-backdrop" id="deleteModal">
+  <div class="modal">
+    <h3>Delete material?</h3>
+    <p>This will permanently remove the file and its record. This action cannot be undone.</p>
+    <div class="modal-btns">
+     <button class="btn btn-ghost" onclick="window.closeDeleteModal()">Cancel</button>
+      <button class="btn btn-danger" onclick="window.confirmDelete()">Yes, delete</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="script.js"></script>
+</body>
+</html>
