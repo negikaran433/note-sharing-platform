@@ -1,559 +1,381 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+const PROJECT_URL = 'https://bhhjojvfmborsxkazxtn.supabase.co';
+const PROJECT_KEY = 'sb_publishable_TPOFwee11lDH0vFWOhbgFw_7-aTz4Z-';
+const configured = !PROJECT_URL.startsWith('YOUR_') && !PROJECT_KEY.startsWith('YOUR_');
+const supabaseClient = configured ? window.supabase?.createClient(PROJECT_URL, PROJECT_KEY) : null;
+const byId = id => document.getElementById(id);
+const state = { user: null, notes: [], authMode: 'login', pendingDelete: null };
+const tabs = ['dashboard', 'browse', 'upload', 'profile'];
+const titles = ['Dashboard', 'Browse Notes', 'Upload Material', 'My Profile'];
 
-/* ── CONFIG ── */
-const SB_URL  = "https://szvtxjvljqwphceivzmo.supabase.co";
-const SB_KEY  = "sb_publishable_OBtqjItEQW2DSiu6Rj9HIQ_khTtnpd1";
-const supabase = createClient(SB_URL, SB_KEY);
+function readTheme() {
+  try { return localStorage.getItem('edu_dark') === '1'; }
+  catch { return false; }
+}
 
-/* ── STATE ── */
-let currentUser   = null;
-let allNotes      = [];
-let pendingDelete = null;
-let authMode      = 'login';
+function saveTheme(dark) {
+  try { localStorage.setItem('edu_dark', dark ? '1' : '0'); }
+  catch { /* Theme still works for this visit if storage is unavailable. */ }
+}
 
-/* ── HELPERS ── */
-const $ = id => document.getElementById(id);
-const SUBJECT_EMOJI = { OC:'🔬', SP:'🗣️', ECO:'📊', BK:'📖', IT:'💻' };
-const FILE_ICON = url => {
-  if (!url) return '📄';
-  const ext = url.split('?')[0].split('.').pop().toLowerCase();
-  if (['pdf'].includes(ext)) return '📕';
-  if (['doc','docx'].includes(ext)) return '📝';
-  if (['ppt','pptx'].includes(ext)) return '📊';
-  if (['jpg','jpeg','png','gif','webp'].includes(ext)) return '🖼️';
-  if (['zip','rar'].includes(ext)) return '📦';
-  return '📄';
-};
-const fmtDate = iso => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return d.toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
-};
-const initials = str => {
-  if (!str) return '?';
-  return str.split(' ').map(w=>w[0]||'').join('').toUpperCase().slice(0,2) || '?';
-};
-const isThisWeek = iso => {
-  const d = new Date(iso), now = new Date();
-  return (now - d) < 7*24*60*60*1000;
-};
-window.uploadNote = async (cid) => {
-  const title   = $(`title_${cid}`)?.value.trim();
-  const content = $(`desc_${cid}`)?.value.trim();
-  const subj    = $(`subj_${cid}`)?.value;
-  const file    = $(`file_${cid}`)?.files[0];
-  const btn     = $(`upbtn_${cid}`);
+function notify(message, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+  byId('toastContainer').append(toast);
+  setTimeout(() => toast.remove(), 3500);
+}
 
-  if (!title || !content || !file) {
-    showToast('Please fill in all fields and choose a file.', 'error');
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function dateLabel(value) {
+  const date = new Date(value);
+  return value && !Number.isNaN(date.getTime())
+    ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '';
+}
+
+function isRecent(value) {
+  const age = Date.now() - new Date(value).getTime();
+  return age >= 0 && age < 7 * 24 * 60 * 60 * 1000;
+}
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  document.querySelector('.auth-box h2').textContent = mode === 'signup' ? 'Create your account' : 'Welcome back';
+  document.querySelector('.auth-sub').textContent = mode === 'signup'
+    ? 'Join NOTESY to share and discover study materials.'
+    : 'Sign in to access your notes, or create an account to get started.';
+  byId('authPass').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+  byId('authName').required = mode === 'signup';
+  document.querySelectorAll('[data-auth]').forEach(button => {
+    button.classList.toggle('active', button.dataset.auth === mode);
+  });
+  byId('authNameWrap').style.display = mode === 'signup' ? 'block' : 'none';
+  byId('authBtn').textContent = mode === 'signup' ? 'Create account' : 'Log in';
+  byId('authMsg').textContent = '';
+}
+
+async function authenticate() {
+  const email = byId('authEmail').value.trim();
+  const password = byId('authPass').value;
+  const name = byId('authName').value.trim();
+  const message = byId('authMsg');
+  const button = byId('authBtn');
+  message.className = 'auth-msg error';
+  if (!email || !password || (state.authMode === 'signup' && !name)) {
+    message.textContent = 'Please fill in all the fields.';
     return;
   }
-
-  btn.disabled = true;
-  btn.textContent = 'Uploading…';
-
-  const prog = $(`prog_${cid}`), bar = $(`progbar_${cid}`);
-  prog.classList.add('visible');
-
-  let pct = 0;
-  const interval = setInterval(() => {
-    pct = Math.min(pct + 3, 85);
-    bar.style.width = pct + '%';
-  }, 80);
-
-  const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
-
-  // ✅ FIXED BUCKET NAME HERE
-  const { error: upErr } = await supabase.storage
-    .from('NOTESY_Bucket')
-    .upload(fileName, file);
-
-  if (upErr) {
-    clearInterval(interval);
-    showToast(upErr.message, 'error');
-    btn.disabled = false;
-    btn.textContent = 'Upload material';
-    prog.classList.remove('visible');
-    return;
+  button.disabled = true;
+  message.textContent = state.authMode === 'signup' ? 'Creating your account…' : 'Signing in…';
+  try {
+    if (state.authMode === 'signup') {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email, password, options: { data: { full_name: name } }
+      });
+      if (error) throw error;
+      if (data.session) await openApp(data.session.user);
+      else {
+        message.className = 'auth-msg success';
+        message.textContent = 'Check your email to confirm your account.';
+      }
+    } else {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await openApp(data.user);
+    }
+  } catch (error) {
+    message.textContent = error.message || 'Could not sign in. Please try again.';
+  } finally {
+    button.disabled = false;
   }
+}
 
-  // ✅ FIXED BUCKET NAME HERE
-  const { data: urlData } = supabase.storage
-    .from('NOTESY_Bucket')
-    .getPublicUrl(fileName);
+function showTab(tab) {
+  if (!tabs.includes(tab)) return;
+  tabs.forEach((name, index) => {
+    const section = byId('tab' + name[0].toUpperCase() + name.slice(1));
+    section.style.display = name === tab ? '' : 'none';
+    byId(['navDash', 'navBrowse', 'navUpload', 'navProfile'][index])
+      .classList.toggle('active', name === tab);
+  });
+  byId('pageTitle').textContent = titles[tabs.indexOf(tab)];
+  byId('sidebar').classList.remove('open');
+  if (tab === 'browse') renderBrowse();
+}
 
-  const name = currentUser.user_metadata?.full_name || currentUser.email.split('@')[0];
-
-  const { error: dbErr } = await supabase.from('NOTESY').insert([{
-    title,
-    content,
-    subject: subj,
-    file_url: urlData.publicUrl,
-    user_id: currentUser.id,
-    uploader_name: name
-  }]);
-
-  clearInterval(interval);
-  bar.style.width = '100%';
-
-  if (dbErr) {
-    showToast(dbErr.message, 'error');
-  } else {
-    showToast('Material uploaded successfully! 🎉', 'success');
-
-    $(`title_${cid}`).value = '';
-    $(`desc_${cid}`).value  = '';
-    $(`file_${cid}`).value  = '';
-    $(`fsel_${cid}`).classList.remove('visible');
-
-    await loadNotes();
-  }
-
-  setTimeout(() => {
-    prog.classList.remove('visible');
-    bar.style.width = '0%';
-  }, 600);
-
-  btn.disabled = false;
-  btn.textContent = 'Upload material';
-};
-/* ── TOAST ── */
-window.showToast = (msg, type='info') => {
-  const tc = $('toastContainer');
-  const t  = document.createElement('div');
-  t.className = `toast ${type}`;
-  const icons = { success:'✅', error:'❌', info:'ℹ️' };
-  t.innerHTML = `<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
-  tc.appendChild(t);
-  setTimeout(()=>{ t.style.animation='toastOut 0.3s ease forwards'; setTimeout(()=>t.remove(),300); }, 3000);
-};
-
-/* ── AUTH TABS ── */
-window.switchAuthTab = mode => {
-  authMode = mode;
-  document.querySelectorAll('.auth-tab').forEach((el,i)=>el.classList.toggle('active', (mode==='login'&&i===0)||(mode==='signup'&&i===1)));
-  $('authBtn').textContent = mode === 'login' ? 'Log in' : 'Create account';
-  $('authNameWrap').style.display = mode === 'signup' ? 'block' : 'none';
-  $('authMsg').textContent = '';
-};
-
-/* ── HANDLE AUTH ── */
-window.handleAuth = async () => {
-  const email = $('authEmail').value.trim();
-  const pass  = $('authPass').value;
-  const name  = $('authName')?.value.trim() || '';
-  const msg   = $('authMsg');
-
-  if (!email || !pass) { msg.className='auth-msg error'; msg.textContent='Please enter email and password.'; return; }
-
-  if (authMode === 'signup') {
-    const { error } = await supabase.auth.signUp({
-      email, password: pass,
-      options: { data: { full_name: name } }
-    });
-    if (error) { msg.className='auth-msg error'; msg.textContent = error.message; }
-    else        { msg.className='auth-msg success'; msg.textContent = '✅ Check your email to confirm!'; }
-  } else {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
-    if (error) { msg.className='auth-msg error'; msg.textContent = error.message; }
-    else        { await initApp(data.user); }
-  }
-};
-
-/* ── LOGOUT ── */
-window.handleLogout = async () => {
-  await supabase.auth.signOut();
-  location.reload();
-};
-
-/* ── DARK MODE ── */
-window.toggleDark = () => {
-  document.body.classList.toggle('dark');
-  localStorage.setItem('edu_dark', document.body.classList.contains('dark') ? '1' : '0');
-};
-
-/* ── INIT ── */
-async function initApp(user) {
-  currentUser = user;
-  $('loginPage').style.display  = 'none';
-  $('appShell').style.display   = 'block';
-
-  // sidebar profile
-  const name  = user.user_metadata?.full_name || user.email.split('@')[0];
-  const avLet = initials(name);
-  $('sidebarAvatar').textContent  = avLet;
-  $('sidebarName').textContent    = name;
-  $('sidebarEmail').textContent   = user.email;
-  $('profileAvatar').textContent  = avLet;
-  $('profileName').textContent    = name;
-  $('profileEmailDisp').textContent = user.email;
-  $('profileJoined').textContent  = 'Joined ' + fmtDate(user.created_at);
-  $('pageSubtitle').textContent   = `Good day, ${name.split(' ')[0]}!`;
-
-  // dark mode
-  if (localStorage.getItem('edu_dark') === '1') document.body.classList.add('dark');
-
-  // render upload forms
+async function openApp(user) {
+  state.user = user;
+  const name = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Student';
+  const initials = name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+  byId('loginPage').style.display = 'none';
+  byId('appShell').style.display = 'block';
+  for (const id of ['sidebarName', 'profileName']) byId(id).textContent = name;
+  for (const id of ['sidebarEmail', 'profileEmailDisp']) byId(id).textContent = user.email || '';
+  for (const id of ['sidebarAvatar', 'profileAvatar']) byId(id).textContent = initials;
+  byId('profileJoined').textContent = 'Joined ' + dateLabel(user.created_at);
+  byId('pageSubtitle').textContent = 'Welcome back, ' + name.split(' ')[0] + '!';
   buildUploadForm('uploadFormDash');
   buildUploadForm('uploadFormFull');
-
+  showTab('dashboard');
   await loadNotes();
-  renderDashboard();
-  renderProfile();
 }
 
-/* ── CHECK SESSION ── */
-(async () => {
-  const { data } = await supabase.auth.getSession();
-  if (data.session) await initApp(data.session.user);
-
-  // show login stat
-  const { count } = await supabase.from('NOTESY').select('*', { count:'exact', head:true });
-  const el = $('statTotal');
-  if (el) el.textContent = count ?? '—';
-})();
-
-/* ── LOAD NOTES ── */
 async function loadNotes() {
-  const { data, error } = await supabase
-  .from('NOTESY')
-  .select('*');
-  if (error) { showToast('Failed to load notes.', 'error'); return; }
-  allNotes = data || [];
-  updateStats();
-  renderDashboard();
-  renderProfile();
-  if ($('tabBrowse').style.display !== 'none') filterAndRender();
-}
-
-/* ── STATS ── */
-function updateStats() {
-  $('totalNotes').textContent  = allNotes.length;
-  const mine = allNotes.filter(n => n.user_id === currentUser?.id);
-  $('myNotes').textContent     = mine.length;
-  $('recentCount').textContent = allNotes.filter(n => isThisWeek(n.created_at)).length;
-  $('pTotalUploads').textContent = mine.length;
-  $('pTotalSubjects').textContent = [...new Set(mine.map(n=>n.subject))].length;
-  $('pThisWeek').textContent   = mine.filter(n=>isThisWeek(n.created_at)).length;
-}
-
-/* ── RENDER NOTE CARD ── */
-function noteCard(n, showDelete = false) {
-  const isOwner = currentUser && n.user_id === currentUser.id;
-  const deleteBtnHtml = (showDelete || isOwner)
-? `<button class="btn btn-danger btn-sm" onclick="window.openDeleteModal('${n.id}','${(n.file_url||'').replace(/'/g,"\\'")}')">🗑 Delete</button>`    : '';
-  return `
-    <div class="note-card" id="note-${n.id}">
-      <div class="note-card-top">
-        <div class="note-file-icon">${FILE_ICON(n.file_url)}</div>
-        <div class="note-meta">
-          <div class="note-title">${n.title}</div>
-          <div class="note-date">${fmtDate(n.created_at)}</div>
-        </div>
-        <span class="badge badge-${n.subject}">${SUBJECT_EMOJI[n.subject]||''} ${n.subject}</span>
-      </div>
-      <div class="note-desc">${n.content}</div>
-      <div class="note-actions">
-        ${n.file_url ? `<a href="${n.file_url}" target="_blank" class="btn btn-teal btn-sm">📥 Download</a>` : ''}
-        ${deleteBtnHtml}
-        <span class="note-uploader">by ${n.uploader_name || 'Anonymous'}</span>
-      </div>
-    </div>`;
-}
-
-/* ── RENDER DASHBOARD ── */
-function renderDashboard() {
-  const container = $('recentNotesList');
-  if (!container) return;
-  const recent = allNotes.slice(0, 4);
-  if (!recent.length) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><h4>No materials yet</h4><p>Be the first to upload!</p></div>`;
-  } else {
-    container.innerHTML = recent.map(n => noteCard(n)).join('');
+  const { data, error } = await supabaseClient.from('NOTESY').select('*')
+    .order('created_at', { ascending: false });
+  if (error) {
+    notify('Could not load notes: ' + error.message, 'error');
+    return;
   }
+  state.notes = data || [];
+  renderOverview();
+  renderBrowse();
 }
 
-/* ── RENDER PROFILE ── */
-function renderProfile() {
-  const mine = allNotes.filter(n => n.user_id === currentUser?.id);
-  const myList = $('myNotesList');
-  if (!myList) return;
-  if (!mine.length) {
-    myList.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><h4>No uploads yet</h4><p>Start sharing study materials!</p></div>`;
-  } else {
-    myList.innerHTML = mine.map(n => noteCard(n, true)).join('');
-  }
-
-  // breakdown bars
-  const breakdown = $('subjectBreakdown');
-  if (!breakdown) return;
-  const subjects = ['OC','SP','ECO','BK','IT'];
-  const max = Math.max(...subjects.map(s => mine.filter(n=>n.subject===s).length), 1);
-  breakdown.innerHTML = subjects.map(s => {
-    const cnt = mine.filter(n=>n.subject===s).length;
-    const pct = Math.round((cnt/max)*100);
-    return `<div class="subj-bar-row">
-      <span class="subj-bar-label">${s}</span>
-      <div class="subj-bar-track"><div class="subj-bar-fill" style="width:${pct}%"></div></div>
-      <span class="subj-bar-count">${cnt}</span>
-    </div>`;
-  }).join('');
-  updateStats();
+function noteCard(note) {
+  const hasFile = Boolean(note.file_path);
+  const own = note.user_id === state.user?.id;
+  return `<div class="note-card">
+    <div class="note-card-top">
+      <div class="note-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg></div>
+      <div class="note-meta">
+        <div class="note-title">${escapeHtml(note.title)}</div>
+        <div class="note-date">${dateLabel(note.created_at)}</div>
+      </div>
+      <span class="badge">${escapeHtml(note.subject)}</span>
+    </div>
+    <div class="note-desc">${escapeHtml(note.content)}</div>
+    <div class="note-actions">
+      ${hasFile ? `<button class="btn btn-teal btn-sm" data-download="${escapeHtml(note.id)}">Download</button>` : ''}
+      ${own ? `<button class="btn btn-danger btn-sm" data-delete="${escapeHtml(note.id)}">Delete</button>` : ''}
+      <span class="note-uploader">by ${escapeHtml(note.uploader_name || 'Anonymous')}</span>
+    </div>
+  </div>`;
 }
 
-/* ── BROWSE / FILTER ── */
-window.filterAndRender = () => {
-  const q    = $('searchInput')?.value.toLowerCase() || '';
-  const subj = $('subjectFilter')?.value || '';
-  const list = $('allNotesList');
-  if (!list) return;
-  let filtered = allNotes;
-  if (subj) filtered = filtered.filter(n => n.subject === subj);
-  if (q)    filtered = filtered.filter(n =>
-    n.title?.toLowerCase().includes(q) || n.content?.toLowerCase().includes(q)
+function renderList(id, notes, emptyText) {
+  byId(id).innerHTML = notes.length
+    ? notes.map(noteCard).join('')
+    : `<div class="empty-state"><h4>${emptyText}</h4><p>Study materials will appear here.</p></div>`;
+}
+
+function renderOverview() {
+  const mine = state.notes.filter(note => note.user_id === state.user?.id);
+  byId('subjectCount').textContent = new Set(state.notes.map(note => note.subject).filter(Boolean)).size;
+  byId('totalNotes').textContent = state.notes.length;
+  byId('myNotes').textContent = mine.length;
+  byId('recentCount').textContent = state.notes.filter(note => isRecent(note.created_at)).length;
+  byId('pTotalUploads').textContent = mine.length;
+  byId('pTotalSubjects').textContent = new Set(mine.map(note => note.subject)).size;
+  byId('pThisWeek').textContent = mine.filter(note => isRecent(note.created_at)).length;
+  renderList('recentNotesList', state.notes.slice(0, 4), 'No materials yet');
+  renderList('myNotesList', mine, 'No uploads yet');
+  const counts = new Map();
+  mine.forEach(note => counts.set(note.subject, (counts.get(note.subject) || 0) + 1));
+  const max = Math.max(1, ...counts.values());
+  byId('subjectBreakdown').innerHTML = [...counts].map(([subject, count]) => `
+    <div class="subj-bar-row">
+      <span class="subj-bar-label">${escapeHtml(subject)}</span>
+      <div class="subj-bar-track"><div class="subj-bar-fill" style="width:${count / max * 100}%"></div></div>
+      <span class="subj-bar-count">${count}</span>
+    </div>`).join('') || '<p>No subjects yet.</p>';
+}
+
+function renderBrowse() {
+  const select = byId('subjectFilter');
+  const selected = select.value;
+  const subjects = [...new Set(state.notes.map(note => note.subject).filter(Boolean))].sort();
+  select.replaceChildren(new Option('All subjects', ''));
+  subjects.forEach(subject => select.add(new Option(subject, subject)));
+  select.value = subjects.includes(selected) ? selected : '';
+  const query = byId('searchInput').value.trim().toLowerCase();
+  const notes = state.notes.filter(note =>
+    (!select.value || note.subject === select.value) &&
+    (!query || [note.title, note.content].some(text => String(text || '').toLowerCase().includes(query)))
   );
-  if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><h4>No results</h4><p>Try a different search or subject filter.</p></div>`;
-  } else {
-    list.innerHTML = filtered.map(n => noteCard(n)).join('');
-  }
-};
+  renderList('allNotesList', notes, 'No matching notes');
+}
 
-/* ── BUILD UPLOAD FORM ── */
 function buildUploadForm(containerId) {
-  const c = $(containerId);
-  if (!c) return;
-  c.innerHTML = `
-    <div class="form-grid">
-      <div class="field-group">
-        <label class="field-label">Title</label>
-        <input type="text" id="title_${containerId}" placeholder="e.g. Chapter 5 – Cell Biology">
-      </div>
-      <div class="field-group">
-        <label class="field-label">Description</label>
-        <textarea id="desc_${containerId}" placeholder="Brief summary of what's inside…"></textarea>
-      </div>
-      <div class="field-group">
-        <label class="field-label">Subject</label>
-        <input
-          type="text"
-          id="subj_${containerId}"
-          placeholder="Enter subject name (e.g. Mathematics, Physics, Chemistry)"
-        >
-      </div>
-      <div class="field-group">
-        <label class="field-label">File</label>
-        <div class="file-drop" id="drop_${containerId}">
-          <input type="file" id="file_${containerId}" accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.zip">
-          <div class="file-drop-icon">📂</div>
-          <div class="file-drop-text">Drop file here or click to browse</div>
-          <div class="file-drop-hint">PDF, Word, PowerPoint, images — max 50 MB</div>
-        </div>
-        <div class="file-selected" id="fsel_${containerId}">
-          <span>📎</span>
-          <span class="file-selected-name" id="fsname_${containerId}"></span>
-          <button class="btn btn-ghost btn-sm" onclick="clearFile('${containerId}')">✕</button>
-        </div>
-      </div>
-      <div class="progress-bar-wrap" id="prog_${containerId}">
-        <div class="progress-bar" id="progbar_${containerId}"></div>
-      </div>
-      <button class="btn btn-primary" id="upbtn_${containerId}" onclick="uploadNote('${containerId}')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        Upload material
-      </button>
-    </div>`;
-
-  // file input listener
-  $(`file_${containerId}`)?.addEventListener('change', e => {
-    const f = e.target.files[0];
-    if (f) {
-      $(`fsname_${containerId}`).textContent = f.name;
-      $(`fsel_${containerId}`).classList.add('visible');
-    }
+  const container = byId(containerId);
+  container.innerHTML = `<form class="form-grid">
+    <div class="field-group"><label class="field-label" for="title_${containerId}">Title</label>
+      <input id="title_${containerId}" name="title" required placeholder="e.g. Chapter 5 notes"></div>
+    <div class="field-group"><label class="field-label" for="desc_${containerId}">Description</label>
+      <textarea id="desc_${containerId}" name="content" required placeholder="What is in this material?"></textarea></div>
+    <div class="field-group"><label class="field-label" for="subj_${containerId}">Subject</label>
+      <input id="subj_${containerId}" name="subject" required placeholder="e.g. Mathematics"></div>
+    <div class="field-group"><label class="field-label" for="file_${containerId}">File</label>
+      <div class="file-drop"><input type="file" id="file_${containerId}" name="file" required
+        accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.zip">
+        <div class="file-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7h7l2 2h9v11H3zM12 17v-5m-3 3 3-3 3 3"/></svg></div><div class="file-drop-text">Drop a file or click to browse</div>
+        <div class="file-drop-hint">PDF, Word, PowerPoint, images or ZIP — max 50 MB</div>
+      </div><p class="selected-file" aria-live="polite"></p></div>
+    <button class="btn btn-primary" type="submit">Upload material</button>
+  </form>`;
+  const form = container.querySelector('form');
+  const input = form.elements.file;
+  input.addEventListener('change', () => {
+    form.querySelector('.selected-file').textContent = input.files[0]?.name || '';
   });
-
-  // drag/drop visual
-  const drop = $(`drop_${containerId}`);
-  drop?.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag-over'); });
-  drop?.addEventListener('dragleave', ()=> drop.classList.remove('drag-over'));
-  drop?.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag-over'); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    uploadMaterial(form);
+  });
 }
 
-window.clearFile = cid => {
-  $(`file_${cid}`).value = '';
-  $(`fsel_${cid}`).classList.remove('visible');
-};
-
-/* ── UPLOAD NOTE ── */
-window.uploadNote = async (cid) => {
-  const title   = $(`title_${cid}`)?.value.trim();
-  const content = $(`desc_${cid}`)?.value.trim();
-  const subj    = $(`subj_${cid}`)?.value;
-  const file    = $(`file_${cid}`)?.files[0];
-  const btn     = $(`upbtn_${cid}`);
-
-  if (!title || !content || !file) { showToast('Please fill in all fields and choose a file.', 'error'); return; }
-
-  btn.disabled = true;
-  btn.textContent = 'Uploading…';
-  const prog = $(`prog_${cid}`), bar = $(`progbar_${cid}`);
-  prog.classList.add('visible');
-
-  // animate bar
-  let pct = 0;
-  const interval = setInterval(()=>{ pct = Math.min(pct+3, 85); bar.style.width=pct+'%'; }, 80);
-
-  const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
-
-  const { error: upErr } = await supabase.storage.from('NOTESY_Bucket').upload(fileName, file);
-  if (upErr) {
-    clearInterval(interval);
-    showToast(upErr.message, 'error');
-    btn.disabled = false; btn.textContent = 'Upload material';
-    prog.classList.remove('visible');
+async function uploadMaterial(form) {
+  const file = form.elements.file.files[0];
+  if (!file || !state.user) return;
+  if (file.size > 50 * 1024 * 1024) {
+    notify('Please choose a file smaller than 50 MB.', 'error');
     return;
   }
-const { data: urlData } = supabase.storage
-  .from('NOTESY_Bucket')
-  .getPublicUrl(fileName);
-
-const name = currentUser.user_metadata?.full_name ||
-             currentUser.email.split('@')[0];
-
-const { error: dbErr } = await supabase
-  .from('NOTESY')
-  .insert([{
-    title,
-    content,
-    subject: subj,
-    file_url: urlData.publicUrl,
-    user_id: currentUser.id,
-    uploader_name: name
-  }]);
-
-if (dbErr) {
-  console.error(dbErr);
-  showToast(dbErr.message, 'error');
-  return;
-}
-  clearInterval(interval);
-  bar.style.width = '100%';
-
-  if (dbErr) {
-    showToast(dbErr.message, 'error');
-  } else {
-    showToast('Material uploaded successfully! 🎉', 'success');
-    // reset form
-    $(`title_${cid}`).value = '';
-    $(`desc_${cid}`).value  = '';
-    $(`file_${cid}`).value  = '';
-    $(`fsel_${cid}`).classList.remove('visible');
-    await loadNotes();
-  }
-
-  setTimeout(()=>{ prog.classList.remove('visible'); bar.style.width='0%'; }, 600);
-  btn.disabled = false; btn.textContent = 'Upload material';
-  // rebuild so button text renders properly
-  btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload material`;
-};
-window.openDeleteModal = (id, url) => {
-  pendingDelete = { id, url };
-  $('deleteModal').classList.add('open');
-};
-
-window.closeDeleteModal = () => {
-  pendingDelete = null;
-  $('deleteModal').classList.remove('open');
-};
-window.confirmDelete = async () => {
-  alert("confirmDelete is running");
-
-  if (!pendingDelete) {
-    alert("pendingDelete is null");
-    return;
-  }
-
-  alert("ID: " + pendingDelete.id);
-
-  const { id, url } = pendingDelete;
-  closeDeleteModal();
-
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = 'Uploading…';
+  const path = `${state.user.id}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
   try {
-    // Remove file from Storage
-    if (url) {
-      const path = url.split('/NOTESY_Bucket/')[1]?.split('?')[0];
-
-      if (path) {
-        const { error: storageError } = await supabase.storage
-          .from('NOTESY_Bucket')
-          .remove([path]);
-
-        if (storageError) {
-          console.error('Storage delete error:', storageError);
-        }
-      }
-    }
-
-    // Remove row from database
-    const result = await supabase
-  .from('NOTESY')
-  .delete()
-  .eq('id', id);
-
-console.log('DELETE RESULT:', result);
-
-const error = result.error;
-
+    const bucket = supabaseClient.storage.from('NOTESY_Bucket');
+    const { error: uploadError } = await bucket.upload(path, file);
+    if (uploadError) throw uploadError;
+    const { error } = await supabaseClient.from('NOTESY').insert({
+      title: form.elements.title.value.trim(),
+      content: form.elements.content.value.trim(),
+      subject: form.elements.subject.value.trim(),
+      file_path: path,
+      user_id: state.user.id,
+      uploader_name: state.user.user_metadata?.full_name || state.user.email?.split('@')[0] || 'Student'
+    });
     if (error) {
-      console.error('Database delete error:', error);
-      showToast('Delete failed: ' + error.message, 'error');
-      return;
+      await bucket.remove([path]);
+      throw error;
     }
-
-    // Animate out
-    const el = $(`note-${id}`);
-    if (el) {
-      el.style.transition = 'all 0.3s';
-      el.style.opacity = '0';
-      el.style.height = '0';
-      el.style.padding = '0';
-      el.style.margin = '0';
-
-      setTimeout(() => el.remove(), 300);
-    }
-
-    showToast('Material deleted.', 'success');
-
+    form.reset();
+    form.querySelector('.selected-file').textContent = '';
+    notify('Material uploaded successfully.', 'success');
     await loadNotes();
-
-  } catch (err) {
-    console.error(err);
-    showToast('Delete failed.', 'error');
+  } catch (error) {
+    notify(error.message || 'Upload failed.', 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Upload material';
   }
-};
-/* ── TABS ── */
-const TABS = ['Dashboard','Browse','Upload','Profile'];
-window.showTab = tab => {
-  // hide all
-  $('tabDashboard').style.display = tab==='dashboard' ? '' : 'none';
-  $('tabBrowse').style.display    = tab==='browse'    ? '' : 'none';
-  $('tabUpload').style.display    = tab==='upload'    ? '' : 'none';
-  $('tabProfile').style.display   = tab==='profile'   ? '' : 'none';
+}
 
-  // nav active
-  ['navDash','navBrowse','navUpload','navProfile'].forEach((id,i) => {
-    const tabs = ['dashboard','browse','upload','profile'];
-    $(id).classList.toggle('active', tabs[i]===tab);
-  });
+function openDelete(id) {
+  state.pendingDelete = state.notes.find(note => String(note.id) === id && note.user_id === state.user?.id);
+  if (state.pendingDelete) byId('deleteModal').classList.add('open');
+}
 
-  // topbar text
-  const titles = { dashboard:'Dashboard', browse:'Browse Notes', upload:'Upload Material', profile:'My Profile' };
-  $('pageTitle').textContent = titles[tab] || '';
+async function downloadMaterial(id) {
+  const note = state.notes.find(item => String(item.id) === id);
+  if (!note?.file_path) return;
+  try {
+    const { data, error } = await supabaseClient.storage.from('NOTESY_Bucket')
+      .createSignedUrl(note.file_path, 60, { download: true });
+    if (error) throw error;
+    window.location.href = data.signedUrl;
+  } catch (error) {
+    notify(error.message || 'Could not download the file.', 'error');
+  }
+}
 
-  if (tab==='browse') filterAndRender();
-  if (tab==='profile') renderProfile();
+async function confirmDelete() {
+  const note = state.pendingDelete;
+  if (!note || note.user_id !== state.user?.id) return;
+  const button = document.querySelector('[data-action="confirm-delete"]');
+  button.disabled = true;
+  try {
+    const { error } = await supabaseClient.from('NOTESY').delete().eq('id', note.id).eq('user_id', state.user.id);
+    if (error) throw error;
+    const path = note.file_path;
+    if (path) {
+      const { error: storageError } = await supabaseClient.storage.from('NOTESY_Bucket').remove([decodeURIComponent(path)]);
+      if (storageError) notify('Note removed, but the stored file could not be deleted.', 'error');
+    }
+    notify('Material deleted.', 'success');
+    await loadNotes();
+  } catch (error) {
+    notify(error.message || 'Delete failed.', 'error');
+  } finally {
+    button.disabled = false;
+    state.pendingDelete = null;
+    byId('deleteModal').classList.remove('open');
+  }
+}
 
-  // close mobile sidebar
-  $('sidebar').classList.remove('open');
-};s
+document.addEventListener('click', async event => {
+  const target = event.target.closest('[data-auth], [data-tab], [data-action], [data-delete], [data-download]');
+  if (!target) return;
+  if (target.dataset.auth) setAuthMode(target.dataset.auth);
+  if (target.dataset.tab) showTab(target.dataset.tab);
+  if (target.dataset.download) await downloadMaterial(target.dataset.download);
+  if (target.dataset.delete) openDelete(target.dataset.delete);
+  switch (target.dataset.action) {
+    case 'auth': await authenticate(); break;
+    case 'menu': byId('sidebar').classList.toggle('open'); break;
+    case 'theme': {
+      const dark = document.body.classList.toggle('dark');
+      saveTheme(dark);
+      break;
+    }
+    case 'logout': {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) notify(error.message, 'error');
+      else location.reload();
+      break;
+    }
+    case 'cancel-delete':
+      state.pendingDelete = null;
+      byId('deleteModal').classList.remove('open');
+      break;
+    case 'confirm-delete': await confirmDelete(); break;
+  }
+});
+
+byId('searchInput').addEventListener('input', renderBrowse);
+byId('subjectFilter').addEventListener('change', renderBrowse);
+byId('authForm').addEventListener('submit', event => {
+  event.preventDefault();
+  authenticate();
+});
+document.querySelector('.sidebar-profile').addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    showTab('profile');
+  }
+});
+if (readTheme()) document.body.classList.add('dark');
+
+async function start() {
+  if (!supabaseClient) {
+    const message = byId('authMsg');
+    message.className = 'auth-msg error';
+    message.textContent = 'Add your Supabase project URL and publishable key in script.js, then refresh.';
+    byId('authBtn').disabled = true;
+    return;
+  }
+  byId('authMsg').textContent = '';
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) notify(error.message, 'error');
+  if (data.session) await openApp(data.session.user);
+  const { count } = await supabaseClient.from('NOTESY').select('*', { count: 'exact', head: true });
+  byId('statTotal').textContent = count ?? '—';
+}
+
+start().catch(() => notify('Could not connect to Supabase. Check your configuration.', 'error'));
